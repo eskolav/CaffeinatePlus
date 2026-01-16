@@ -1,0 +1,203 @@
+import SwiftUI
+
+/// Settings window content for Caffeinate+.
+struct SettingsView: View {
+    @EnvironmentObject private var controller: CaffeinateController
+
+    @AppStorage(SettingsKeys.preventDisplaySleep) private var preventDisplaySleep = false
+    @AppStorage(SettingsKeys.preventIdleSleep) private var preventIdleSleep = true
+    @AppStorage(SettingsKeys.preventDiskSleep) private var preventDiskSleep = false
+    @AppStorage(SettingsKeys.preventSystemSleep) private var preventSystemSleep = false
+    @AppStorage(SettingsKeys.userActivity) private var userActivity = false
+    @AppStorage(SettingsKeys.durationMinutes) private var durationMinutes = 0
+    @AppStorage(SettingsKeys.waitPid) private var waitPid = 0
+
+    @State private var baselineSettings: CaffeinateSettings?
+
+    private let onApply: (CaffeinateSettings) -> Void
+
+    init(onApply: @escaping (CaffeinateSettings) -> Void) {
+        self.onApply = onApply
+    }
+
+    /// Main settings layout with grouped sections.
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                GroupBox("Sleep Assertions") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        SettingToggleRow(
+                            title: "Prevent display sleep (-d)",
+                            description: "Keeps the screen awake; useful for presentations or watching video.",
+                            isOn: $preventDisplaySleep
+                        )
+
+                        SettingToggleRow(
+                            title: "Prevent idle sleep (-i)",
+                            description: "Prevents idle sleep while the process runs. This is the default caffeinate behavior.",
+                            isOn: $preventIdleSleep
+                        )
+
+                        SettingToggleRow(
+                            title: "Prevent disk sleep (-m)",
+                            description: "Keeps disks from sleeping; useful for long disk operations.",
+                            isOn: $preventDiskSleep
+                        )
+
+                        SettingToggleRow(
+                            title: "Prevent system sleep on AC power (-s)",
+                            description: "Prevents system sleep when connected to power. No effect on battery.",
+                            isOn: $preventSystemSleep
+                        )
+
+                        SettingToggleRow(
+                            title: "Send user activity pulse (-u)",
+                            description: "Declares user activity once; best used with other assertions or duration.",
+                            isOn: $userActivity
+                        )
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 4)
+                }
+
+                GroupBox("Timing") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        DurationRow(durationMinutes: $durationMinutes)
+                        WaitPidRow(waitPid: $waitPid)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 4)
+                }
+
+                VStack(alignment: .trailing, spacing: 6) {
+                    if !currentSettings.hasAnyFlag {
+                        Text("Select at least one assertion flag to enable Apply.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+
+                    Button("Apply") {
+                        let settings = currentSettings
+                        onApply(settings)
+                        baselineSettings = settings
+                    }
+                    .disabled(!canApply)
+                    .keyboardShortcut(.defaultAction)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(minWidth: 520, minHeight: 520)
+        .onAppear {
+            if baselineSettings == nil {
+                baselineSettings = currentSettings
+            }
+        }
+        .onReceive(controller.$lastSettings) { newValue in
+            if let newValue {
+                baselineSettings = newValue
+            }
+        }
+    }
+
+    /// Builds the settings snapshot from the current AppStorage values.
+    private var currentSettings: CaffeinateSettings {
+        CaffeinateSettings(
+            preventDisplaySleep: preventDisplaySleep,
+            preventIdleSleep: preventIdleSleep,
+            preventDiskSleep: preventDiskSleep,
+            preventSystemSleep: preventSystemSleep,
+            userActivity: userActivity,
+            durationMinutes: max(0, durationMinutes),
+            waitPid: max(0, waitPid)
+        )
+    }
+
+    /// True when the user has changed settings from the last applied snapshot.
+    private var isDirty: Bool {
+        guard let baselineSettings else {
+            return false
+        }
+        return currentSettings != baselineSettings
+    }
+
+    /// Apply is enabled only when settings changed and are valid.
+    private var canApply: Bool {
+        isDirty && currentSettings.hasAnyFlag
+    }
+}
+
+/// Toggle row with a descriptive caption beneath it.
+private struct SettingToggleRow: View {
+    let title: String
+    let description: String
+    @Binding var isOn: Bool
+
+    /// Builds the toggle and its helper text.
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(title, isOn: $isOn)
+            SettingHelpText(text: description)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Stepper row for the duration option.
+private struct DurationRow: View {
+    @Binding var durationMinutes: Int
+
+    /// Builds the duration control and its helper text.
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                Stepper(value: $durationMinutes, in: 0...1440, step: 5) {
+                    Text("Duration (minutes) (-t)")
+                }
+                TextField("0", value: $durationMinutes, format: .number)
+                    .frame(width: 60)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            SettingHelpText(text: "Set to 0 for unlimited. Caffeinate will exit after the duration elapses.")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Text field row for the wait PID option.
+private struct WaitPidRow: View {
+    @Binding var waitPid: Int
+
+    /// Builds the PID field and its helper text.
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Wait for PID (-w)")
+                Spacer()
+                TextField("0", value: $waitPid, format: .number)
+                    .frame(width: 80)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            SettingHelpText(text: "Keeps the assertion while the specified process ID is running. Set 0 to disable.")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Standard caption styling with line wrapping enabled.
+private struct SettingHelpText: View {
+    let text: String
+
+    /// Builds a secondary caption that wraps within the window width.
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundColor(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
