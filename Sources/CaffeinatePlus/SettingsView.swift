@@ -3,6 +3,7 @@ import SwiftUI
 /// Settings window content for Caffeinate+.
 struct SettingsView: View {
     @EnvironmentObject private var controller: CaffeinateController
+    @EnvironmentObject private var watchdogController: WatchdogController
 
     @AppStorage(SettingsKeys.preventDisplaySleep) private var preventDisplaySleep = false
     @AppStorage(SettingsKeys.preventIdleSleep) private var preventIdleSleep = true
@@ -11,6 +12,13 @@ struct SettingsView: View {
     @AppStorage(SettingsKeys.userActivity) private var userActivity = false
     @AppStorage(SettingsKeys.durationMinutes) private var durationMinutes = 0
     @AppStorage(SettingsKeys.waitPid) private var waitPid = 0
+
+    @AppStorage(WatchdogKeys.enabled) private var watchdogEnabled = true
+    @AppStorage(WatchdogKeys.pollInterval) private var watchdogPollInterval = 30
+    @AppStorage(WatchdogKeys.cpuThreshold) private var watchdogCPUThreshold = 50
+    @AppStorage(WatchdogKeys.watchSpotlight) private var watchSpotlight = true
+    @AppStorage(WatchdogKeys.watchMedia) private var watchMedia = true
+    @AppStorage(WatchdogKeys.manageSpotlightIndexing) private var manageSpotlightIndexing = true
 
     @State private var baselineSettings: CaffeinateSettings?
 
@@ -85,11 +93,69 @@ struct SettingsView: View {
                     .keyboardShortcut(.defaultAction)
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
+
+                GroupBox("Host Watchdog") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        SettingToggleRow(
+                            title: "Enable watchdog on launch",
+                            description: "Automatically starts the Host Watchdog when the app launches.",
+                            isOn: $watchdogEnabled
+                        )
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 12) {
+                                Stepper(value: $watchdogPollInterval, in: 10...300, step: 10) {
+                                    Text("Poll interval (seconds)")
+                                }
+                                TextField("30", value: $watchdogPollInterval, format: .number)
+                                    .frame(width: 60)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            SettingHelpText(text: "How often to check for high-CPU background processes. Minimum 10 seconds.")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 12) {
+                                Stepper(value: $watchdogCPUThreshold, in: 10...100, step: 10) {
+                                    Text("CPU threshold (%)")
+                                }
+                                TextField("50", value: $watchdogCPUThreshold, format: .number)
+                                    .frame(width: 60)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            SettingHelpText(text: "Target processes using more CPU than this will be killed.")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Divider()
+
+                        SettingToggleRow(
+                            title: "Watch Spotlight processes",
+                            description: "Monitors mdworker_shared and mdworker.",
+                            isOn: $watchSpotlight
+                        )
+
+                        SettingToggleRow(
+                            title: "Watch Photos & Media processes",
+                            description: "Monitors photoanalysisd, mediaanalysisd, and mediaanalysisd-access.",
+                            isOn: $watchMedia
+                        )
+
+                        SettingToggleRow(
+                            title: "Manage Spotlight indexing (requires admin)",
+                            description: "Disables system-wide Spotlight indexing via mdutil when watchdog is on. Shows a password prompt once.",
+                            isOn: $manageSpotlightIndexing
+                        )
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 4)
+                }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minWidth: 520, minHeight: 520)
+        .frame(minWidth: 520, minHeight: 750)
         .onAppear {
             if baselineSettings == nil {
                 baselineSettings = currentSettings
