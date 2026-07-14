@@ -113,7 +113,8 @@ final class PowerAssertionController: ObservableObject {
     }
 
     /// Maps enabled settings to IOKit assertion types with display labels.
-    private static func assertionTypes(for settings: CaffeinateSettings) -> [(String, String)] {
+    /// Internal for unit testing.
+    static func assertionTypes(for settings: CaffeinateSettings) -> [(String, String)] {
         var types: [(String, String)] = []
         if settings.preventDisplaySleep {
             types.append((kIOPMAssertionTypePreventUserIdleDisplaySleep as String, "Display"))

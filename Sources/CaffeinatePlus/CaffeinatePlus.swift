@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var toggleView: NSView?
     private var watchdogStatusItem: NSMenuItem?
     private var watchdogSummaryItems: [NSMenuItem] = []
+    private var watchdogStatsItem: NSMenuItem?
+    private var watchdogNoteItem: NSMenuItem?
     private var watchdogErrorItem: NSMenuItem?
     private var watchdogToggleButton: NSButton?
     private var watchdogToggleView: NSView?
@@ -39,9 +41,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         refreshMenu()
 
-        if UserDefaults.standard.bool(forKey: WatchdogKeys.enabled) {
-            watchdogController.start(with: currentWatchdogSettings())
+        let watchdogEnabled = UserDefaults.standard.bool(forKey: WatchdogKeys.enabled)
+        let settings = currentWatchdogSettings()
+        watchdogController.reconcileSpotlightAtLaunch(
+            watchdogStartsNow: watchdogEnabled,
+            managingEnabled: settings.manageSpotlightIndexing
+        )
+        if watchdogEnabled {
+            watchdogController.start(with: settings)
         }
+    }
+
+    /// Restores app-owned system state (Spotlight indexing, throttled
+    /// processes) before the app terminates.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard watchdogController.needsSpotlightRestoreOnQuit else {
+            watchdogController.prepareForTermination {}
+            return .terminateNow
+        }
+        watchdogController.prepareForTermination {
+            Task { @MainActor in
+                NSApplication.shared.reply(toApplicationShouldTerminate: true)
+            }
+        }
+        // Failsafe: never hang the quit on a stuck admin prompt.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+            NSApplication.shared.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     /// Creates the status item and its menu entries.
@@ -90,13 +117,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         watchdogStatusItem.isEnabled = false
         menu.addItem(watchdogStatusItem)
 
-        let watchdogSummaryItems = (0..<3).map { _ in
+        let watchdogSummaryItems = (0..<4).map { _ in
             let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
             item.isEnabled = false
             item.isHidden = true
             menu.addItem(item)
             return item
         }
+
+        let watchdogStatsItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        watchdogStatsItem.isEnabled = false
+        watchdogStatsItem.isHidden = true
+        menu.addItem(watchdogStatsItem)
+
+        let watchdogNoteItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        watchdogNoteItem.isEnabled = false
+        watchdogNoteItem.isHidden = true
+        menu.addItem(watchdogNoteItem)
 
         let watchdogErrorItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         watchdogErrorItem.isEnabled = false
@@ -140,6 +177,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.toggleView = toggleView
         self.watchdogStatusItem = watchdogStatusItem
         self.watchdogSummaryItems = watchdogSummaryItems
+        self.watchdogStatsItem = watchdogStatsItem
+        self.watchdogNoteItem = watchdogNoteItem
         self.watchdogErrorItem = watchdogErrorItem
         self.watchdogToggleButton = watchdogToggleButton
         self.watchdogToggleView = watchdogToggleView
@@ -195,9 +234,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsWindow?.orderFrontRegardless()
     }
 
-    /// Terminates the app from the menu item.
+    /// Terminates the app from the menu item. Cleanup (un-throttle, Spotlight
+    /// restore) happens in applicationShouldTerminate.
     @objc private func quitApp() {
-        watchdogController.stop()
         NSApplication.shared.terminate(nil)
     }
 
@@ -210,12 +249,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Starts or stops the watchdog based on the current UserDefaults value.
     private func syncWatchdogState() {
         let enabled = UserDefaults.standard.bool(forKey: WatchdogKeys.enabled)
+        let settings = currentWatchdogSettings()
         if enabled && !watchdogController.isActive {
-            watchdogController.start(with: currentWatchdogSettings())
+            watchdogController.start(with: settings)
         } else if !enabled && watchdogController.isActive {
             watchdogController.stop()
-        } else if enabled && watchdogController.isActive {
-            watchdogController.updateSettingsIfNeeded(currentWatchdogSettings())
+        } else if enabled && watchdogController.isActive && settings != watchdogController.lastSettings {
+            watchdogController.updateSettingsIfNeeded(settings)
         }
     }
 
@@ -275,14 +315,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
 
-        if wdActive && watchdogController.totalKillCount > 0 {
-            let countText = "Killed: \(watchdogController.totalKillCount) total"
+        if wdActive && watchdogController.totalActionCount > 0 {
+            var statsTitle = "Actions: \(watchdogController.totalActionCount)"
             if let action = watchdogController.lastAction {
-                watchdogSummaryItems.last?.title = "\(action) (\(watchdogController.totalKillCount) total)"
-            } else {
-                watchdogSummaryItems.last?.title = countText
+                statsTitle += " — last: \(action)"
             }
-            watchdogSummaryItems.last?.isHidden = false
+            if !watchdogController.backoffNames.isEmpty {
+                statsTitle += " (backing off: \(watchdogController.backoffNames.joined(separator: ", ")))"
+            }
+            watchdogStatsItem?.title = statsTitle
+            watchdogStatsItem?.isHidden = false
+        } else {
+            watchdogStatsItem?.title = ""
+            watchdogStatsItem?.isHidden = true
+        }
+
+        if let note = watchdogController.spotlightNote, !note.isEmpty {
+            watchdogNoteItem?.title = note
+            watchdogNoteItem?.isHidden = false
+        } else {
+            watchdogNoteItem?.title = ""
+            watchdogNoteItem?.isHidden = true
         }
 
         if let error = watchdogController.lastError, !error.isEmpty {
@@ -338,12 +391,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func currentWatchdogSettings() -> WatchdogSettings {
         let defaults = UserDefaults.standard
         return WatchdogSettings(
-            enabled: defaults.bool(forKey: WatchdogKeys.enabled),
             pollInterval: max(10, defaults.integer(forKey: WatchdogKeys.pollInterval)),
             cpuThreshold: max(1, min(100, defaults.integer(forKey: WatchdogKeys.cpuThreshold))),
             watchSpotlight: defaults.bool(forKey: WatchdogKeys.watchSpotlight),
             watchMedia: defaults.bool(forKey: WatchdogKeys.watchMedia),
-            manageSpotlightIndexing: defaults.bool(forKey: WatchdogKeys.manageSpotlightIndexing)
+            manageSpotlightIndexing: defaults.bool(forKey: WatchdogKeys.manageSpotlightIndexing),
+            action: WatchdogAction(rawValue: defaults.string(forKey: WatchdogKeys.action) ?? "") ?? .kill,
+            logRetentionDays: max(1, min(30, defaults.integer(forKey: WatchdogKeys.logRetentionDays))),
+            extraTargets: WatchdogSettings.parseExtraTargets(defaults.string(forKey: WatchdogKeys.extraTargets) ?? "")
         )
     }
 }

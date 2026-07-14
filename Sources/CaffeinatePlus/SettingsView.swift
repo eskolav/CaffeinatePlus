@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Settings window content for Caffeinate+.
@@ -13,14 +14,17 @@ struct SettingsView: View {
     @AppStorage(SettingsKeys.durationMinutes) private var durationMinutes = 0
     @AppStorage(SettingsKeys.waitPid) private var waitPid = 0
 
-    @AppStorage(WatchdogKeys.enabled) private var watchdogEnabled = true
+    @AppStorage(WatchdogKeys.enabled) private var watchdogEnabled = false
     @AppStorage(WatchdogKeys.pollInterval) private var watchdogPollInterval = 30
     @AppStorage(WatchdogKeys.cpuThreshold) private var watchdogCPUThreshold = 50
     @AppStorage(WatchdogKeys.watchSpotlight) private var watchSpotlight = true
     @AppStorage(WatchdogKeys.watchMedia) private var watchMedia = true
-    @AppStorage(WatchdogKeys.manageSpotlightIndexing) private var manageSpotlightIndexing = true
+    @AppStorage(WatchdogKeys.manageSpotlightIndexing) private var manageSpotlightIndexing = false
+    @AppStorage(WatchdogKeys.action) private var watchdogAction = WatchdogAction.kill.rawValue
+    @AppStorage(WatchdogKeys.logRetentionDays) private var watchdogLogRetentionDays = 7
 
     @State private var baselineSettings: CaffeinateSettings?
+    @State private var recentEvents: [WatchdogEvent] = []
 
     private let onApply: (CaffeinateSettings) -> Void
 
@@ -97,10 +101,20 @@ struct SettingsView: View {
                 GroupBox("Host Watchdog") {
                     VStack(alignment: .leading, spacing: 12) {
                         SettingToggleRow(
-                            title: "Enable watchdog on launch",
-                            description: "Automatically starts the Host Watchdog when the app launches.",
+                            title: "Enable watchdog",
+                            description: "Starts the Host Watchdog now and automatically on future launches.",
                             isOn: $watchdogEnabled
                         )
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Action", selection: $watchdogAction) {
+                                Text("Kill (SIGTERM, then SIGKILL)").tag(WatchdogAction.kill.rawValue)
+                                Text("Throttle (background priority)").tag(WatchdogAction.throttle.rawValue)
+                            }
+                            .pickerStyle(.radioGroup)
+                            SettingHelpText(text: "Kill terminates the process gracefully and force-kills it after 5 seconds; repeated respawns trigger a 30-minute backoff. Throttle keeps the process running but moves it to the low-priority background band (like taskpolicy -b).")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 12) {
@@ -144,9 +158,54 @@ struct SettingsView: View {
 
                         SettingToggleRow(
                             title: "Manage Spotlight indexing (requires admin)",
-                            description: "Disables system-wide Spotlight indexing via mdutil when watchdog is on. Shows a password prompt once.",
+                            description: "Disables system-wide Spotlight indexing via mdutil while the watchdog runs, and restores it on stop or quit. Shows a password prompt. If indexing was already disabled outside this app, it is left untouched.",
                             isOn: $manageSpotlightIndexing
                         )
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 4)
+                }
+
+                GroupBox("Watchdog History") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 12) {
+                                Stepper(value: $watchdogLogRetentionDays, in: 1...30, step: 1) {
+                                    Text("Keep log entries (days)")
+                                }
+                                TextField("7", value: $watchdogLogRetentionDays, format: .number)
+                                    .frame(width: 60)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            SettingHelpText(text: "Watchdog actions are logged so you can review what was killed or throttled, and when. Older entries are pruned automatically.")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Divider()
+
+                        if recentEvents.isEmpty {
+                            Text("No watchdog actions recorded yet.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(Array(recentEvents.enumerated()), id: \.offset) { _, event in
+                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                        Text(event.date, format: .dateTime.day().month().hour().minute())
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundColor(.secondary)
+                                        Text(event.displayText)
+                                            .font(.caption)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+
+                        Button("Open Log File") {
+                            NSWorkspace.shared.activateFileViewerSelecting([watchdogController.eventLog.logFileURL])
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 4)
@@ -160,12 +219,21 @@ struct SettingsView: View {
             if baselineSettings == nil {
                 baselineSettings = currentSettings
             }
+            reloadEvents()
         }
         .onReceive(controller.$lastSettings) { newValue in
             if let newValue {
                 baselineSettings = newValue
             }
         }
+        .onReceive(watchdogController.$totalActionCount) { _ in
+            reloadEvents()
+        }
+    }
+
+    /// Refreshes the recent-events list from the persistent log.
+    private func reloadEvents() {
+        recentEvents = watchdogController.eventLog.recentEvents(limit: 20)
     }
 
     /// Builds the settings snapshot from the current AppStorage values.

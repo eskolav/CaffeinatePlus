@@ -15,5 +15,9 @@ let package = Package(
         .executableTarget(
             name: "CaffeinatePlus"
         ),
+        .testTarget(
+            name: "CaffeinatePlusTests",
+            dependencies: ["CaffeinatePlus"]
+        ),
     ]
 )
