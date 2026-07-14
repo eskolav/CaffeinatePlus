@@ -32,6 +32,88 @@ swift run
 You should see a cup icon in the menu bar. Use the menu to start/stop
 caffeinate and open Settings.
 
+## Build Artifacts
+
+If you want a clickable `.app` bundle or a standalone binary without running
+`swift run`, use the helper scripts:
+
+```sh
+./scripts/build_app.sh
+```
+
+This produces `dist/CaffeinatePlus.app`. You can launch it with:
+
+```sh
+open dist/CaffeinatePlus.app
+```
+
+To build a standalone executable:
+
+```sh
+./scripts/build_bin.sh
+```
+
+This produces `dist/CaffeinatePlus`, which you can run directly:
+
+```sh
+./dist/CaffeinatePlus
+```
+
+## Launch at Login (LaunchAgent)
+
+To install a LaunchAgent that starts Caffeinate+ automatically on login, first
+place the `.app` bundle where you want it. Then run:
+
+```sh
+./scripts/install_launchagent.sh /Applications/CaffeinatePlus.app
+```
+
+If you omit the argument, the script looks for:
+
+```
+/Applications/CaffeinatePlus.app
+~/Applications/CaffeinatePlus.app
+```
+
+It does not create new folders and fails if the app bundle is not found. The
+LaunchAgent is installed at:
+
+```
+~/Library/LaunchAgents/com.valtteri.caffeinateplus.plist
+```
+
+If `launchctl bootstrap` fails (e.g. "Bootstrap failed: 5"), try the open-based
+mode which launches the app bundle via `/usr/bin/open`:
+
+```sh
+./scripts/install_launchagent.sh --open /Applications/CaffeinatePlus.app
+```
+
+To uninstall the LaunchAgent:
+
+```sh
+./scripts/uninstall_launchagent.sh
+```
+
+## App Icon
+
+To regenerate the app icon from the SF Symbol `cup.and.saucer` with the
+project colors, run:
+
+```sh
+./scripts/generate_app_icon.sh
+```
+
+This writes `Resources/AppIcon.icns`, which is bundled by `build_app.sh`.
+
+If the icon does not update immediately, remove the old app bundle and rebuild:
+
+```sh
+rm -rf /Applications/CaffeinatePlus.app ~/Applications/CaffeinatePlus.app
+./scripts/build_app.sh
+open dist/CaffeinatePlus.app
+```
+
 ## Settings Reference
 
 Caffeinate+ exposes the following caffeinate flags:
@@ -61,7 +143,9 @@ Notes:
 
 ## License
 
-Apache License 2.0. See `LICENSE`. If you distribute the software, keep the\n+license and attribution notices intact. Update `NOTICE` with your name and\n+the current year.
+Apache License 2.0. See `LICENSE`. If you distribute the software, keep the
+license and attribution notices intact. Update `NOTICE` with your name and
+the current year.
 
 ## Project Structure
 
