@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Settings window content for Caffeinate+.
 struct SettingsView: View {
-    @EnvironmentObject private var controller: CaffeinateController
+    @EnvironmentObject private var controller: PowerAssertionController
     @EnvironmentObject private var watchdogController: WatchdogController
 
     @AppStorage(SettingsKeys.preventDisplaySleep) private var preventDisplaySleep = false
@@ -42,7 +42,7 @@ struct SettingsView: View {
 
                         SettingToggleRow(
                             title: "Prevent idle sleep (-i)",
-                            description: "Prevents idle sleep while the process runs. This is the default caffeinate behavior.",
+                            description: "Prevents idle sleep while active. Matches caffeinate's default behavior.",
                             isOn: $preventIdleSleep
                         )
 
@@ -227,7 +227,7 @@ private struct DurationRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            SettingHelpText(text: "Set to 0 for unlimited. Caffeinate will exit after the duration elapses.")
+            SettingHelpText(text: "Set to 0 for unlimited. Assertions are released after the duration elapses.")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

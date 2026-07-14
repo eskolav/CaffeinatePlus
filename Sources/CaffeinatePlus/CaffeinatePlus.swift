@@ -4,8 +4,8 @@ import SwiftUI
 /// App delegate that owns the status item, menu, and settings window.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    /// Controls the underlying `caffeinate` process.
-    private let controller = CaffeinateController()
+    /// Owns the IOKit power assertions.
+    private let controller = PowerAssertionController()
     private let watchdogController = WatchdogController()
     private var statusItem: NSStatusItem?
     private var statusTextItem: NSMenuItem?
