@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var watchdogToggleButton: NSButton?
     private var watchdogToggleView: NSView?
     private var settingsWindow: NSWindow?
+    private var sigtermSource: DispatchSourceSignal?
 
     /// Configures defaults and builds the menu bar UI.
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -40,6 +41,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             object: nil
         )
         refreshMenu()
+
+        // Route SIGTERM (launchctl bootout, logout, plain `kill`) through the
+        // normal quit path so throttled processes and Spotlight are restored.
+        signal(SIGTERM, SIG_IGN)
+        let sigterm = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        sigterm.setEventHandler {
+            Task { @MainActor in
+                NSApplication.shared.terminate(nil)
+            }
+        }
+        sigterm.resume()
+        sigtermSource = sigterm
 
         let watchdogEnabled = UserDefaults.standard.bool(forKey: WatchdogKeys.enabled)
         let settings = currentWatchdogSettings()
