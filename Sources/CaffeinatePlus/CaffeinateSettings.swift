@@ -41,29 +41,6 @@ struct CaffeinateSettings: Equatable {
         !assertionNames.isEmpty
     }
 
-    /// Builds the `caffeinate` arguments for the selected settings.
-    var arguments: [String] {
-        var args: [String] = []
-
-        if preventDisplaySleep { args.append("-d") }
-        if preventIdleSleep { args.append("-i") }
-        if preventDiskSleep { args.append("-m") }
-        if preventSystemSleep { args.append("-s") }
-        if userActivity { args.append("-u") }
-
-        if durationMinutes > 0 {
-            args.append("-t")
-            args.append(String(durationMinutes * 60))
-        }
-
-        if waitPid > 0 {
-            args.append("-w")
-            args.append(String(waitPid))
-        }
-
-        return args
-    }
-
     /// Builds menu-friendly summary lines for the current settings.
     func summaryLines() -> [String] {
         let assertions = assertionNames
